@@ -1,0 +1,24 @@
+---
+- name: Creer le dossier de l'equipement simule
+  ansible.builtin.file:
+    path: "{{ equipement_simule_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Deposer le mot de passe de l'equipement simule (.env)
+  ansible.builtin.copy:
+    content: "USER_PASSWORD={{ vault_equipements_password }}\n"
+    dest: "{{ equipement_simule_dir }}/.env"
+    mode: "0600"
+  no_log: true
+
+- name: Deposer le fichier docker compose de l'equipement simule
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ equipement_simule_dir }}/compose.yml"
+    mode: "0640"
+
+- name: Demarrer l'equipement simule
+  ansible.builtin.command: docker compose -p equipement-simule -f {{ equipement_simule_dir }}/compose.yml up -d --remove-orphans
+  register: equipement_simule_up
+  changed_when: "'Started' in equipement_simule_up.stderr or 'Recreated' in equipement_simule_up.stderr"

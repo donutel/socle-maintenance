@@ -1,0 +1,151 @@
+---
+# Toutes les requetes passent par nginx en HTTPS (Host = zabbix.<domaine>)
+- name: Attendre que l'API zabbix reponde (creation de la base au 1er lancement)
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    headers: { Host: "{{ zabbix_api_host }}" }
+    validate_certs: false
+    body_format: json
+    body: { jsonrpc: "2.0", method: apiinfo.version, params: {}, id: 1 }
+  register: zabbix_api_version
+  until: zabbix_api_version.status == 200 and zabbix_api_version.json.result is defined
+  retries: 60
+  delay: 10
+
+- name: Se connecter avec le mot de passe du Vault
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    headers: { Host: "{{ zabbix_api_host }}" }
+    validate_certs: false
+    body_format: json
+    body: { jsonrpc: "2.0", method: user.login, params: { username: Admin, password: "{{ vault_zabbix_admin_password }}" }, id: 1 }
+  register: zabbix_login
+  no_log: true
+
+- name: Premier lancement - remplacer le mot de passe par defaut
+  when: zabbix_login.json.result is not defined
+  block:
+    - name: Se connecter avec le mot de passe par defaut
+      ansible.builtin.uri:
+        url: "{{ zabbix_api_url }}"
+        method: POST
+        headers: { Host: "{{ zabbix_api_host }}" }
+        validate_certs: false
+        body_format: json
+        body: { jsonrpc: "2.0", method: user.login, params: { username: Admin, password: zabbix }, id: 1 }
+      register: zabbix_login_default
+      failed_when: zabbix_login_default.json.result is not defined
+
+    - name: Changer le mot de passe Admin
+      ansible.builtin.uri:
+        url: "{{ zabbix_api_url }}"
+        method: POST
+        headers:
+          Host: "{{ zabbix_api_host }}"
+          Authorization: "Bearer {{ zabbix_login_default.json.result }}"
+        validate_certs: false
+        body_format: json
+        body:
+          jsonrpc: "2.0"
+          method: user.update
+          params: { userid: "1", current_passwd: zabbix, passwd: "{{ vault_zabbix_admin_password }}" }
+          id: 1
+      register: zabbix_pwd
+      failed_when: zabbix_pwd.json.error is defined
+      changed_when: true
+      no_log: true
+
+    - name: Se reconnecter avec le nouveau mot de passe
+      ansible.builtin.uri:
+        url: "{{ zabbix_api_url }}"
+        method: POST
+        headers: { Host: "{{ zabbix_api_host }}" }
+        validate_certs: false
+        body_format: json
+        body: { jsonrpc: "2.0", method: user.login, params: { username: Admin, password: "{{ vault_zabbix_admin_password }}" }, id: 1 }
+      register: zabbix_login
+      failed_when: zabbix_login.json.result is not defined
+      no_log: true
+
+- name: Garder le jeton de session
+  ansible.builtin.set_fact:
+    zabbix_auth:
+      Host: "{{ zabbix_api_host }}"
+      Authorization: "Bearer {{ zabbix_login.json.result }}"
+  no_log: true
+
+- name: Chercher le groupe du client
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    headers: "{{ zabbix_auth }}"
+    validate_certs: false
+    body_format: json
+    body: { jsonrpc: "2.0", method: hostgroup.get, params: { filter: { name: ["{{ zabbix_hostgroup }}"] } }, id: 1 }
+  register: zabbix_group
+
+- name: Creer le groupe du client
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    headers: "{{ zabbix_auth }}"
+    validate_certs: false
+    body_format: json
+    body: { jsonrpc: "2.0", method: hostgroup.create, params: { name: "{{ zabbix_hostgroup }}" }, id: 1 }
+  register: zabbix_group_new
+  when: zabbix_group.json.result | length == 0
+  changed_when: true
+
+- name: Retenir l'identifiant du groupe
+  ansible.builtin.set_fact:
+    zabbix_groupid: >-
+      {{ zabbix_group.json.result[0].groupid if zabbix_group.json.result | length > 0
+         else zabbix_group_new.json.result.groupids[0] }}
+
+- name: Chercher le modele de supervision ({{ zabbix_template }})
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    headers: "{{ zabbix_auth }}"
+    validate_certs: false
+    body_format: json
+    body: { jsonrpc: "2.0", method: template.get, params: { filter: { host: ["{{ zabbix_template }}"] } }, id: 1 }
+  register: zabbix_tpl
+  failed_when: zabbix_tpl.json.result | length == 0
+
+- name: Chercher les equipements deja crees
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    headers: "{{ zabbix_auth }}"
+    validate_certs: false
+    body_format: json
+    body: { jsonrpc: "2.0", method: host.get, params: { output: [host], filter: { host: "{{ equipements | map(attribute='nom') | list }}" } }, id: 1 }
+  register: zabbix_hosts
+
+- name: Creer les equipements du client a superviser
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    headers: "{{ zabbix_auth }}"
+    validate_certs: false
+    body_format: json
+    body:
+      jsonrpc: "2.0"
+      method: host.create
+      params:
+        host: "{{ item.nom }}"
+        description: "{{ item.type }} - {{ client_nom }}"
+        groups: [{ groupid: "{{ zabbix_groupid }}" }]
+        templates: [{ templateid: "{{ zabbix_tpl.json.result[0].templateid }}" }]
+        interfaces: [{ type: 1, main: 1, useip: 1, ip: "{{ item.ip }}", dns: "", port: "10050" }]
+      id: 1
+  register: zabbix_create
+  failed_when: zabbix_create.json.error is defined
+  changed_when: true
+  loop: "{{ equipements }}"
+  loop_control:
+    label: "{{ item.nom }} ({{ item.ip }})"
+  when: item.nom not in (zabbix_hosts.json.result | map(attribute='host') | list)

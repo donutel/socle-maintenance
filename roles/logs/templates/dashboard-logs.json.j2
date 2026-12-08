@@ -1,0 +1,25 @@
+{
+  "uid": "socle-logs",
+  "title": "Logs des equipements - {{ client_nom }}",
+  "schemaVersion": 39,
+  "time": { "from": "now-24h", "to": "now" },
+  "refresh": "30s",
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Nombre de logs par equipement",
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 8 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [
+        { "refId": "A", "expr": "sum by (host) (count_over_time({job=\"syslog\"}[5m]))", "legendFormat": "{{ '{{' }}host{{ '}}' }}" }
+      ]
+    },
+    {
+      "type": "logs",
+      "title": "Derniers logs",
+      "gridPos": { "x": 0, "y": 8, "w": 24, "h": 14 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [ { "refId": "A", "expr": "{job=\"syslog\"}" } ]
+    }
+  ]
+}

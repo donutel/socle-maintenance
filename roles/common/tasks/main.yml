@@ -1,0 +1,61 @@
+---
+# Box Vagrant : grub ne connait pas le disque de demarrage -> la mise a jour de grub-pc echoue
+- name: Indiquer a grub le disque de demarrage
+  ansible.builtin.debconf:
+    name: grub-pc
+    question: grub-pc/install_devices
+    value: /dev/sda
+    vtype: multiselect
+
+- name: Terminer les installations de paquets interrompues
+  ansible.builtin.command: dpkg --configure -a
+  register: common_dpkg
+  changed_when: common_dpkg.stdout | length > 0
+
+- name: Mettre a jour le cache apt et les paquets
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+    upgrade: safe
+    lock_timeout: 600
+
+- name: Installer les paquets de base
+  ansible.builtin.apt:
+    name: "{{ common_packages }}"
+    state: present
+
+- name: Regler le fuseau horaire
+  community.general.timezone:
+    name: "{{ common_timezone }}"
+
+- name: Creer l'utilisateur de deploiement
+  ansible.builtin.user:
+    name: "{{ deploy_user }}"
+    shell: /bin/bash
+    groups: sudo
+    append: true
+
+- name: Autoriser la cle SSH de vm-control pour l'utilisateur de deploiement
+  ansible.posix.authorized_key:
+    user: "{{ deploy_user }}"
+    key: "{{ deploy_ssh_pubkey }}"
+    exclusive: true
+
+- name: Donner sudo sans mot de passe a l'utilisateur de deploiement
+  ansible.builtin.copy:
+    content: "{{ deploy_user }} ALL=(ALL) NOPASSWD:ALL\n"
+    dest: "/etc/sudoers.d/{{ deploy_user }}"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+
+- name: Durcir SSH (cle uniquement, pas de root)
+  ansible.builtin.template:
+    src: sshd-socle.conf.j2
+    dest: /etc/ssh/sshd_config.d/00-socle.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Redemarrer SSH

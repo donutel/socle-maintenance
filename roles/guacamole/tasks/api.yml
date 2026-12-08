@@ -1,0 +1,94 @@
+---
+# API REST de guacamole via nginx (pas de module Ansible dedie : ansible.builtin.uri)
+- name: Attendre que guacamole reponde
+  ansible.builtin.uri:
+    url: "{{ guacamole_api }}/languages"
+    headers: { Host: "{{ guacamole_api_host }}" }
+    validate_certs: false
+  register: guacamole_ready
+  until: guacamole_ready.status == 200
+  retries: 30
+  delay: 5
+
+- name: Obtenir un jeton avec le mot de passe du Vault
+  ansible.builtin.uri:
+    url: "{{ guacamole_api }}/tokens"
+    method: POST
+    headers: { Host: "{{ guacamole_api_host }}" }
+    validate_certs: false
+    body_format: form-urlencoded
+    body: { username: guacadmin, password: "{{ vault_guacadmin_password }}" }
+    status_code: [200, 403]
+  register: guacamole_token
+  no_log: true
+
+- name: Premier lancement - remplacer le mot de passe par defaut de guacadmin
+  when: guacamole_token.status != 200
+  block:
+    - name: Obtenir un jeton avec le mot de passe par defaut
+      ansible.builtin.uri:
+        url: "{{ guacamole_api }}/tokens"
+        method: POST
+        headers: { Host: "{{ guacamole_api_host }}" }
+        validate_certs: false
+        body_format: form-urlencoded
+        body: { username: guacadmin, password: guacadmin }
+      register: guacamole_token_default
+
+    - name: Changer le mot de passe de guacadmin
+      ansible.builtin.uri:
+        url: "{{ guacamole_api }}/session/data/postgresql/users/guacadmin/password?token={{ guacamole_token_default.json.authToken }}"
+        method: PUT
+        headers: { Host: "{{ guacamole_api_host }}" }
+        validate_certs: false
+        body_format: json
+        body: { oldPassword: guacadmin, newPassword: "{{ vault_guacadmin_password }}" }
+        status_code: [200, 204]
+      changed_when: true
+      no_log: true
+
+    - name: Obtenir un jeton avec le nouveau mot de passe
+      ansible.builtin.uri:
+        url: "{{ guacamole_api }}/tokens"
+        method: POST
+        headers: { Host: "{{ guacamole_api_host }}" }
+        validate_certs: false
+        body_format: form-urlencoded
+        body: { username: guacadmin, password: "{{ vault_guacadmin_password }}" }
+      register: guacamole_token
+      no_log: true
+
+- name: Garder le jeton de session
+  ansible.builtin.set_fact:
+    guacamole_auth: "{{ guacamole_token.json.authToken }}"
+  no_log: true
+
+- name: Lister les connexions existantes
+  ansible.builtin.uri:
+    url: "{{ guacamole_api }}/session/data/postgresql/connections?token={{ guacamole_auth }}"
+    headers: { Host: "{{ guacamole_api_host }}" }
+    validate_certs: false
+  register: guacamole_connections
+
+- name: Creer une connexion SSH/Telnet par equipement
+  ansible.builtin.uri:
+    url: "{{ guacamole_api }}/session/data/postgresql/connections?token={{ guacamole_auth }}"
+    method: POST
+    headers: { Host: "{{ guacamole_api_host }}" }
+    validate_certs: false
+    body_format: json
+    body:
+      parentIdentifier: ROOT
+      name: "{{ item.nom }}"
+      protocol: "{{ item.protocole }}"
+      parameters:
+        hostname: "{{ item.ip }}"
+        port: "{{ item.port | string }}"
+        username: "{{ item.utilisateur }}"
+        password: "{{ vault_equipements_password }}"
+      attributes: { max-connections: "", max-connections-per-user: "" }
+  loop: "{{ equipements }}"
+  loop_control:
+    label: "{{ item.nom }} ({{ item.protocole }} {{ item.ip }}:{{ item.port }})"
+  when: item.nom not in (guacamole_connections.json | dict2items | map(attribute='value.name') | list)
+  changed_when: true

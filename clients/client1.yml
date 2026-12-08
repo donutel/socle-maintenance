@@ -1,0 +1,23 @@
+---
+# Fiche client : seul fichier a remplir pour un nouveau client
+client_nom: Boulangerie Dupont
+client_site: Clermont-Ferrand
+client_contact: M. Dupont - 04 73 00 00 00
+client_technicien: Kawtar Lakhr
+
+# Equipements a superviser, a joindre a distance et a documenter
+# fw-principal est simule par un conteneur (role equipement_simule)
+# switch-01 n'existe pas : il apparait en panne dans Zabbix (demo d'alerte)
+equipements:
+  - nom: fw-principal
+    type: Stormshield SN310 (simule)
+    ip: 172.30.0.10
+    protocole: ssh
+    port: 2222
+    utilisateur: admin
+  - nom: switch-01
+    type: Switch Alcatel OS6360
+    ip: 172.30.0.20
+    protocole: telnet
+    port: 23
+    utilisateur: admin

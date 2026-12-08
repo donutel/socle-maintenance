@@ -1,0 +1,41 @@
+---
+- name: Creer les dossiers de la pile de logs
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ logs_dir }}"
+    - "{{ logs_dir }}/provisioning/datasources"
+    - "{{ logs_dir }}/provisioning/dashboards"
+
+- name: Deposer la configuration de Grafana (.env)
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ logs_dir }}/.env"
+    mode: "0600"
+  no_log: true
+
+- name: Deposer les configurations de Loki, Alloy et Grafana
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ logs_dir }}/{{ item.dest }}"
+    mode: "0644"
+  loop:
+    - { src: loki.yaml.j2, dest: loki.yaml }
+    - { src: config.alloy.j2, dest: config.alloy }
+    - { src: datasource.yml.j2, dest: provisioning/datasources/loki.yml }
+    - { src: dashboards.yml.j2, dest: provisioning/dashboards/socle.yml }
+    - { src: dashboard-logs.json.j2, dest: provisioning/dashboards/logs.json }
+    - { src: compose.yml.j2, dest: compose.yml }
+  register: logs_config
+
+- name: Demarrer Loki, Alloy et Grafana
+  ansible.builtin.command: docker compose -p logs -f {{ logs_dir }}/compose.yml up -d --remove-orphans
+  register: logs_up
+  changed_when: "'Started' in logs_up.stderr or 'Recreated' in logs_up.stderr"
+
+- name: Redemarrer la pile si la configuration a change
+  ansible.builtin.command: docker compose -p logs -f {{ logs_dir }}/compose.yml restart
+  when: logs_config.changed and not logs_up.changed
+  changed_when: true

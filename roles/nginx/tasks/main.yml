@@ -1,0 +1,43 @@
+---
+- name: Creer les dossiers de nginx
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0750"
+  loop:
+    - "{{ nginx_dir }}"
+    - "{{ nginx_dir }}/conf.d"
+    - "{{ nginx_dir }}/certs"
+
+- name: Generer le certificat HTTPS auto-signe (*.{{ socle_domain }})
+  ansible.builtin.command: >-
+    openssl req -x509 -newkey rsa:2048 -nodes -days 825
+    -subj "/CN={{ socle_domain }}/O=Socle {{ client_nom }}"
+    -addext "subjectAltName=DNS:{{ socle_domain }},DNS:*.{{ socle_domain }}"
+    -keyout {{ nginx_dir }}/certs/socle.key
+    -out {{ nginx_dir }}/certs/socle.crt
+  args:
+    creates: "{{ nginx_dir }}/certs/socle.crt"
+
+- name: Proteger la cle privee
+  ansible.builtin.file:
+    path: "{{ nginx_dir }}/certs/socle.key"
+    mode: "0600"
+
+- name: Configurer le reverse proxy
+  ansible.builtin.template:
+    src: socle.conf.j2
+    dest: "{{ nginx_dir }}/conf.d/default.conf"
+    mode: "0644"
+  notify: Recharger nginx
+
+- name: Deposer le fichier docker compose de nginx
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ nginx_dir }}/compose.yml"
+    mode: "0640"
+
+- name: Demarrer nginx
+  ansible.builtin.command: docker compose -p nginx -f {{ nginx_dir }}/compose.yml up -d --remove-orphans
+  register: nginx_up
+  changed_when: "'Started' in nginx_up.stderr or 'Recreated' in nginx_up.stderr"

@@ -1,0 +1,26 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Sauvegarde du socle {{ client_nom }} : bases + configurations -> vm-backup
+set -euo pipefail
+
+DATE=$(date +%F_%H%M)
+DIR={{ backup_local_dir }}/$DATE
+mkdir -p "$DIR"
+
+# 1. Toutes les bases PostgreSQL (zabbix, guacamole)
+docker exec postgres pg_dumpall -U postgres | gzip > "$DIR/postgres.sql.gz"
+
+# 2. Configurations, certificats, compose et pages du wiki
+tar czf "$DIR/configs.tar.gz" -C {{ socle_dir }} .
+
+# 3. Empreintes pour verifier l'integrite a la restauration
+(cd "$DIR" && sha256sum postgres.sql.gz configs.tar.gz > SHA256SUMS)
+
+# 4. Envoi vers vm-backup
+rsync -a -e "ssh -i /root/.ssh/id_ed25519 -o StrictHostKeyChecking=accept-new" \
+  {{ backup_local_dir }}/ {{ backup_user }}@{{ backup_ip }}:{{ backup_dir }}/{{ client }}/
+
+# 5. Nettoyage local
+find {{ backup_local_dir }} -mindepth 1 -maxdepth 1 -type d -mtime +{{ backup_local_keep_days }} -exec rm -rf {} +
+
+echo "Sauvegarde $DATE envoyee sur {{ backup_ip }}"

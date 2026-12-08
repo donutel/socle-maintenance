@@ -1,0 +1,12 @@
+---
+# Ports ouverts sur vm-app (en plus de SSH)
+firewall_rules:
+  - { port: "80", proto: tcp, src: any, comment: "HTTP -> redirection HTTPS" }
+  - { port: "443", proto: tcp, src: any, comment: "HTTPS nginx" }
+  - { port: "514", proto: udp, src: "{{ lab_network }}", comment: "syslog des equipements" }
+
+# Reseaux Docker du socle
+docker_networks:
+  - { name: socle_front, internal: false, subnet: "172.28.0.0/24" }   # nginx -> interfaces web
+  - { name: socle_back, internal: true, subnet: "172.29.0.0/24" }     # applis -> postgres, loki, guacd, zabbix-server
+  - { name: socle_admin, internal: false, subnet: "172.30.0.0/24" }   # zabbix-server, guacd, alloy -> equipements

@@ -1,0 +1,4 @@
+---
+wiki_image: lscr.io/linuxserver/dokuwiki:latest
+wiki_dir: "{{ socle_dir }}/wiki"
+wiki_salt: soclewiki2026   # sel fixe : le hash ne change pas a chaque lancement

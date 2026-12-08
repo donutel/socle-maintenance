@@ -1,0 +1,6 @@
+---
+logs_dir: "{{ socle_dir }}/logs"
+logs_loki_image: grafana/loki:3.3.2
+logs_alloy_image: grafana/alloy:v1.5.1
+logs_grafana_image: grafana/grafana:11.4.0
+logs_retention: 744h   # 31 jours de logs conserves

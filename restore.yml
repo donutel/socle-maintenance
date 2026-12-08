@@ -1,0 +1,78 @@
+---
+# Test de restauration sur vm-backup, sans toucher a la production :
+# la derniere sauvegarde est verifiee (SHA256) puis chargee dans un postgres temporaire.
+# Usage : ansible-playbook restore.yml
+
+- name: Tester la restauration de la derniere sauvegarde
+  hosts: backup
+  become: true
+  vars:
+    restore_container: restore-test
+  tasks:
+    - name: Lister les sauvegardes du client
+      ansible.builtin.find:
+        paths: "{{ backup_dir }}/{{ client }}"
+        file_type: directory
+      register: restore_dirs
+
+    - name: Retenir la plus recente
+      ansible.builtin.set_fact:
+        restore_dir: "{{ (restore_dirs.files | sort(attribute='mtime') | last).path }}"
+      failed_when: restore_dirs.matched == 0
+
+    - name: Verifier l'integrite des fichiers (SHA256)
+      ansible.builtin.command: sha256sum -c SHA256SUMS
+      args:
+        chdir: "{{ restore_dir }}"
+      changed_when: false
+
+    - name: Demarrer un postgres temporaire
+      ansible.builtin.command: >-
+        docker run -d --rm --name {{ restore_container }}
+        -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine
+      changed_when: true
+
+    - name: Attendre qu'il soit pret
+      ansible.builtin.command: docker exec {{ restore_container }} pg_isready -U postgres
+      register: restore_ready
+      until: restore_ready.rc == 0
+      retries: 30
+      delay: 2
+      changed_when: false
+
+    - name: Charger la sauvegarde
+      ansible.builtin.shell: >-
+        set -o pipefail &&
+        gunzip -c {{ restore_dir }}/postgres.sql.gz
+        | docker exec -i {{ restore_container }} psql -U postgres -q
+      args:
+        executable: /bin/bash
+      changed_when: true
+
+    - name: Compter les equipements restaures dans zabbix
+      ansible.builtin.command: >-
+        docker exec {{ restore_container }} psql -U postgres -tAc
+        "SELECT count(*) FROM hosts WHERE flags = 0 AND status IN (0,1) AND host <> 'Zabbix server'"
+        -d zabbix
+      register: restore_zabbix
+      changed_when: false
+
+    - name: Compter les connexions guacamole restaurees
+      ansible.builtin.command: >-
+        docker exec {{ restore_container }} psql -U postgres -d guacamole -tAc
+        "SELECT count(*) FROM guacamole_connection"
+      register: restore_guaca
+      changed_when: false
+
+    - name: Supprimer le postgres temporaire
+      ansible.builtin.command: docker stop {{ restore_container }}
+      changed_when: true
+
+    - name: Controler le resultat
+      ansible.builtin.assert:
+        that:
+          - restore_zabbix.stdout | int > 0
+          - restore_guaca.stdout | int > 0
+        success_msg: >-
+          Restauration OK depuis {{ restore_dir | basename }} :
+          {{ restore_zabbix.stdout }} hotes zabbix, {{ restore_guaca.stdout }} connexions guacamole

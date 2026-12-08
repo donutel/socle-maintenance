@@ -1,0 +1,5 @@
+---
+guacamole_version: 1.5.5
+guacamole_dir: "{{ socle_dir }}/guacamole"
+guacamole_api: https://127.0.0.1/api
+guacamole_api_host: "guacamole.{{ socle_domain }}"

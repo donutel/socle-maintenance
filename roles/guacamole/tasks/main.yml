@@ -1,0 +1,48 @@
+---
+- name: Creer le dossier de guacamole
+  ansible.builtin.file:
+    path: "{{ guacamole_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Deposer la configuration de guacamole (.env)
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ guacamole_dir }}/.env"
+    mode: "0600"
+  no_log: true
+
+- name: Generer le schema SQL de guacamole depuis son image
+  ansible.builtin.shell: >-
+    docker run --rm guacamole/guacamole:{{ guacamole_version }}
+    /opt/guacamole/bin/initdb.sh --postgresql > {{ guacamole_dir }}/initdb.sql
+  args:
+    creates: "{{ guacamole_dir }}/initdb.sql"
+
+- name: Verifier si le schema est deja dans la base
+  ansible.builtin.command: >-
+    docker exec postgres psql -U postgres -d guacamole -tAc
+    "SELECT to_regclass('public.guacamole_user')"
+  register: guacamole_schema
+  changed_when: false
+
+- name: Charger le schema dans la base guacamole
+  ansible.builtin.shell: >-
+    docker exec -i postgres psql -U guacamole -d guacamole -v ON_ERROR_STOP=1
+    < {{ guacamole_dir }}/initdb.sql
+  when: guacamole_schema.stdout | trim == ""
+  changed_when: true
+
+- name: Deposer le fichier docker compose de guacamole
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ guacamole_dir }}/compose.yml"
+    mode: "0640"
+
+- name: Demarrer guacd et guacamole
+  ansible.builtin.command: docker compose -p guacamole -f {{ guacamole_dir }}/compose.yml up -d --remove-orphans
+  register: guacamole_up
+  changed_when: "'Started' in guacamole_up.stderr or 'Recreated' in guacamole_up.stderr"
+
+- name: Creer les connexions par l'API REST
+  ansible.builtin.include_tasks: api.yml

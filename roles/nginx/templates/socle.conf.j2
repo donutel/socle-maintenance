@@ -1,0 +1,58 @@
+# {{ ansible_managed }}
+# Seul point d'entree du socle : HTTPS uniquement
+server_tokens off;
+resolver 127.0.0.11 valid=10s ipv6=off;   # DNS Docker : resout les conteneurs au moment de la requete
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+ssl_certificate     /etc/nginx/certs/socle.crt;
+ssl_certificate_key /etc/nginx/certs/socle.key;
+ssl_protocols       TLSv1.2 TLSv1.3;
+ssl_session_cache   shared:SSL:10m;
+
+# HTTP -> HTTPS
+server {
+    listen 80 default_server;
+    server_name _;
+    return 301 https://$host$request_uri;
+}
+
+# Page d'accueil du socle
+server {
+    listen 443 ssl default_server;
+    server_name {{ socle_domain }} _;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    default_type text/html;
+    return 200 '<html><head><meta charset="utf-8"><title>Socle {{ client_nom }}</title></head><body style="font-family:sans-serif;max-width:600px;margin:40px auto"><h1>Socle de maintenance</h1><p>Client : <b>{{ client_nom }}</b> ({{ client_site }})</p><ul>{% for v in nginx_vhosts %}<li><a href="https://{{ v.name }}.{{ socle_domain }}/">{{ v.titre }}</a></li>{% endfor %}</ul></body></html>';
+}
+
+{% for v in nginx_vhosts %}
+# {{ v.titre }}
+server {
+    listen 443 ssl;
+    server_name {{ v.name }}.{{ socle_domain }};
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options SAMEORIGIN always;
+    client_max_body_size 50m;
+
+    location / {
+        set $upstream {{ v.upstream }};
+        proxy_pass $upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+    }
+}
+
+{% endfor %}

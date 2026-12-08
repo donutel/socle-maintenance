@@ -1,0 +1,7 @@
+---
+zabbix_version: alpine-7.0-latest
+zabbix_dir: "{{ socle_dir }}/zabbix"
+zabbix_api_url: https://127.0.0.1/api_jsonrpc.php
+zabbix_api_host: "zabbix.{{ socle_domain }}"
+zabbix_template: ICMP Ping
+zabbix_hostgroup: "Client {{ client_nom }}"

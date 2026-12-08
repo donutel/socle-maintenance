@@ -1,0 +1,5 @@
+---
+- name: Recharger nginx
+  ansible.builtin.command: docker exec nginx nginx -s reload
+  changed_when: true
+  failed_when: false

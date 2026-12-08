@@ -1,0 +1,67 @@
+---
+# --- vm-backup : compte qui recoit les sauvegardes ---
+- name: Creer le compte de sauvegarde sur vm-backup
+  ansible.builtin.user:
+    name: "{{ backup_user }}"
+    home: "{{ backup_dir }}"
+    shell: /bin/bash
+  delegate_to: "{{ groups['backup'][0] }}"
+
+- name: Creer le dossier du client sur vm-backup
+  ansible.builtin.file:
+    path: "{{ backup_dir }}/{{ client }}"
+    state: directory
+    owner: "{{ backup_user }}"
+    group: "{{ backup_user }}"
+    mode: "0750"
+  delegate_to: "{{ groups['backup'][0] }}"
+
+- name: Purger les anciennes sauvegardes sur vm-backup
+  ansible.builtin.cron:
+    name: purge sauvegardes socle
+    user: "{{ backup_user }}"
+    hour: "4"
+    minute: "0"
+    job: "find {{ backup_dir }} -mindepth 2 -maxdepth 2 -type d -mtime +{{ backup_remote_keep_days }} -exec rm -rf {} +"
+  delegate_to: "{{ groups['backup'][0] }}"
+
+# --- vm-app : cle SSH, script et planification ---
+- name: Generer la cle SSH de sauvegarde de root sur vm-app
+  ansible.builtin.user:
+    name: root
+    generate_ssh_key: true
+    ssh_key_type: ed25519
+    ssh_key_file: .ssh/id_ed25519
+  register: backup_root_key
+
+- name: Autoriser cette cle sur vm-backup (rsync uniquement depuis vm-app)
+  ansible.posix.authorized_key:
+    user: "{{ backup_user }}"
+    key: "{{ backup_root_key.ssh_public_key }}"
+    key_options: >-
+      from="{{ ansible_facts['all_ipv4_addresses'] | join(',') }}",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty
+  delegate_to: "{{ groups['backup'][0] }}"
+
+- name: Installer rsync
+  ansible.builtin.apt:
+    name: rsync
+    state: present
+
+- name: Creer le dossier local des sauvegardes
+  ansible.builtin.file:
+    path: "{{ backup_local_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Deposer le script de sauvegarde
+  ansible.builtin.template:
+    src: socle-backup.sh.j2
+    dest: /usr/local/sbin/socle-backup.sh
+    mode: "0750"
+
+- name: Planifier la sauvegarde chaque nuit
+  ansible.builtin.cron:
+    name: sauvegarde socle
+    hour: "{{ backup_cron_hour }}"
+    minute: "{{ backup_cron_minute }}"
+    job: /usr/local/sbin/socle-backup.sh >> /var/log/socle-backup.log 2>&1

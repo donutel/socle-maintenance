@@ -1,0 +1,29 @@
+# {{ ansible_managed }}
+services:
+  zabbix-server:
+    image: zabbix/zabbix-server-pgsql:{{ zabbix_version }}
+    container_name: zabbix-server
+    restart: unless-stopped
+    env_file: .env
+    networks:
+      - socle_back    # vers postgres
+      - socle_admin   # vers les equipements du client
+
+  zabbix-web:
+    image: zabbix/zabbix-web-nginx-pgsql:{{ zabbix_version }}
+    container_name: zabbix-web
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      - zabbix-server
+    networks:
+      - socle_front   # nginx
+      - socle_back    # postgres + zabbix-server
+
+networks:
+  socle_front:
+    external: true
+  socle_back:
+    external: true
+  socle_admin:
+    external: true

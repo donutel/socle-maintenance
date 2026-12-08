@@ -1,0 +1,29 @@
+====== {{ client_nom }} ======
+
+//Page generee automatiquement par Ansible le {{ ansible_facts['date_time']['date'] }}. Ne pas modifier le tableau a la main : modifier clients/{{ client }}.yml puis relancer le playbook.//
+
+===== Informations =====
+
+^ Site | {{ client_site }} |
+^ Contact | {{ client_contact }} |
+^ Technicien | {{ client_technicien }} |
+
+===== Equipements =====
+
+^ Nom ^ Type ^ Adresse IP ^ Acces ^ Utilisateur ^
+{% for e in equipements %}
+| {{ e.nom }} | {{ e.type }} | {{ e.ip }} | {{ e.protocole }} / {{ e.port }} | {{ e.utilisateur }} |
+{% endfor %}
+
+Les mots de passe ne sont pas dans le wiki : ils sont dans le coffre Ansible Vault.
+
+===== Outils du socle =====
+
+  * Supervision : [[https://zabbix.{{ socle_domain }}|Zabbix]] (groupe "Client {{ client_nom }}")
+  * Acces a distance : [[https://guacamole.{{ socle_domain }}|Guacamole]]
+  * Logs des equipements : [[https://grafana.{{ socle_domain }}|Grafana]] (tableau de bord "Logs des equipements")
+
+===== Journal d'intervention =====
+
+^ Date ^ Technicien ^ Intervention ^
+| {{ ansible_facts['date_time']['date'] }} | {{ client_technicien }} | Deploiement du socle de maintenance |

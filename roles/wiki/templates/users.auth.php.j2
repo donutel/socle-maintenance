@@ -1,0 +1,3 @@
+# {{ ansible_managed }}
+# login:hash:nom:email:groupes
+admin:{{ vault_wiki_admin_password | password_hash('sha512', wiki_salt) }}:Administrateur:admin@{{ socle_domain }}:admin,user

@@ -1,0 +1,21 @@
+# {{ ansible_managed }}
+services:
+  equipement:
+    image: {{ equipement_simule_image }}
+    container_name: equipement-simule
+    hostname: {{ equipement_simule_nom }}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Europe/Paris
+      USER_NAME: {{ equipement_simule_user }}
+      PASSWORD_ACCESS: "true"
+    networks:
+      socle_admin:
+        ipv4_address: {{ equipement_simule_ip }}
+
+networks:
+  socle_admin:
+    external: true

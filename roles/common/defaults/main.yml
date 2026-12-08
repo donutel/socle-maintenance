@@ -1,0 +1,11 @@
+---
+common_timezone: Europe/Paris
+common_packages:
+  - ca-certificates
+  - curl
+  - gnupg
+  - vim
+  - htop
+  - rsync
+  - chrony
+  - python3-apt

@@ -1,0 +1,6 @@
+---
+backup_local_dir: /var/backups/socle
+backup_cron_hour: "2"
+backup_cron_minute: "30"
+backup_local_keep_days: 7
+backup_remote_keep_days: 30

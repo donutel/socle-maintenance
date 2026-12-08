@@ -1,0 +1,7 @@
+---
+postgres_image: postgres:16-alpine
+postgres_dir: "{{ socle_dir }}/postgres"
+# Une base et un compte par application
+postgres_databases:
+  - { name: zabbix, user: zabbix, password: "{{ vault_zabbix_db_password }}" }
+  - { name: guacamole, user: guacamole, password: "{{ vault_guacamole_db_password }}" }

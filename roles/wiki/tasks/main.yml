@@ -1,0 +1,68 @@
+---
+- name: Creer le dossier du wiki
+  ansible.builtin.file:
+    path: "{{ wiki_dir }}/config"
+    state: directory
+    owner: "{{ socle_uid }}"
+    group: "{{ socle_uid }}"
+    mode: "0755"
+
+- name: Deposer le fichier docker compose du wiki
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ wiki_dir }}/compose.yml"
+    mode: "0644"
+
+- name: Demarrer DokuWiki
+  ansible.builtin.command: docker compose -p wiki -f {{ wiki_dir }}/compose.yml up -d --remove-orphans
+  register: wiki_up
+  changed_when: "'Started' in wiki_up.stderr or 'Recreated' in wiki_up.stderr"
+
+- name: Attendre que DokuWiki ait cree ses fichiers
+  ansible.builtin.find:
+    paths: "{{ wiki_dir }}/config"
+    patterns: dokuwiki.php
+    recurse: true
+  register: wiki_conf_file
+  until: wiki_conf_file.matched > 0
+  retries: 30
+  delay: 5
+
+- name: Retenir les dossiers conf et pages de DokuWiki
+  ansible.builtin.set_fact:
+    wiki_conf_dir: "{{ (wiki_conf_file.files | map(attribute='path') | select('search', '/conf/') | first) | dirname }}"
+
+- name: Retenir le dossier des pages
+  ansible.builtin.set_fact:
+    wiki_pages_dir: "{{ wiki_conf_dir | dirname }}/data/pages"
+
+- name: Configurer DokuWiki (titre, langue, comptes, droits)
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ wiki_conf_dir }}/{{ item }}"
+    owner: "{{ socle_uid }}"
+    group: "{{ socle_uid }}"
+    mode: "0640"
+  loop:
+    - local.php
+    - users.auth.php
+    - acl.auth.php
+
+- name: Creer le dossier des fiches clients
+  ansible.builtin.file:
+    path: "{{ wiki_pages_dir }}/clients"
+    state: directory
+    owner: "{{ socle_uid }}"
+    group: "{{ socle_uid }}"
+    mode: "0755"
+
+- name: Generer la page d'accueil et la fiche du client
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ wiki_pages_dir }}/{{ item.dest }}"
+    owner: "{{ socle_uid }}"
+    group: "{{ socle_uid }}"
+    mode: "0644"
+  loop:
+    - { src: start.txt.j2, dest: start.txt }
+    - { src: client.txt.j2, dest: "clients/{{ client }}.txt" }

@@ -1,0 +1,4 @@
+---
+# vm-backup : seulement SSH (sauvegardes envoyees par rsync/SSH)
+firewall_rules: []
+docker_networks: []

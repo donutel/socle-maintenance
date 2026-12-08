@@ -1,0 +1,9 @@
+---
+nginx_image: nginx:1.27-alpine
+nginx_dir: "{{ socle_dir }}/nginx"
+# Un sous-domaine par service : <name>.<socle_domain>
+nginx_vhosts:
+  - { name: zabbix, upstream: "http://zabbix-web:8080", titre: "Supervision (Zabbix)" }
+  - { name: guacamole, upstream: "http://guacamole:8080", titre: "Bastion (Guacamole)" }
+  - { name: grafana, upstream: "http://grafana:3000", titre: "Logs (Grafana)" }
+  - { name: wiki, upstream: "http://dokuwiki:80", titre: "Documentation (DokuWiki)" }

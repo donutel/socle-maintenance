@@ -1,0 +1,23 @@
+---
+# Utilisateur de deploiement cree par le role common
+deploy_user: deploy
+deploy_ssh_pubkey: "{{ lookup('ansible.builtin.file', '~/.ssh/id_ed25519.pub') }}"
+
+# Reseau du labo
+lab_network: 192.168.56.0/24
+
+# Client deploye par defaut (fichier clients/<client>.yml)
+# Changer de client : ansible-playbook site.yml -e client=client2
+client: client1
+
+# Socle
+socle_dir: /opt/socle
+socle_domain: socle.lan
+socle_uid: "1000"
+
+# Machine de sauvegarde
+backup_ip: 192.168.56.12
+backup_user: sauvegarde
+backup_dir: /srv/sauvegardes
+
+# Les mots de passe sont dans group_vars/all/vault.yml (chiffre avec ansible-vault)

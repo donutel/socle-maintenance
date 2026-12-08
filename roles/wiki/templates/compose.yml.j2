@@ -1,0 +1,18 @@
+# {{ ansible_managed }}
+services:
+  dokuwiki:
+    image: {{ wiki_image }}
+    container_name: dokuwiki
+    restart: unless-stopped
+    environment:
+      PUID: "{{ socle_uid }}"
+      PGID: "{{ socle_uid }}"
+      TZ: Europe/Paris
+    volumes:
+      - ./config:/config
+    networks:
+      - socle_front
+
+networks:
+  socle_front:
+    external: true

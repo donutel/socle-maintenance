@@ -1,0 +1,28 @@
+# {{ ansible_managed }}
+services:
+  guacd:
+    image: guacamole/guacd:{{ guacamole_version }}
+    container_name: guacd
+    restart: unless-stopped
+    networks:
+      - socle_back    # recoit les sessions de guacamole
+      - socle_admin   # ouvre les sessions SSH/Telnet vers les equipements
+
+  guacamole:
+    image: guacamole/guacamole:{{ guacamole_version }}
+    container_name: guacamole
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      - guacd
+    networks:
+      - socle_front   # nginx
+      - socle_back    # postgres + guacd
+
+networks:
+  socle_front:
+    external: true
+  socle_back:
+    external: true
+  socle_admin:
+    external: true

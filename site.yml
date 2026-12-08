@@ -1,0 +1,35 @@
+---
+# Installe tout le socle de maintenance pour un client
+# Usage : ansible-playbook site.yml                 (client1 par defaut)
+#         ansible-playbook site.yml -e client=client2
+#         ansible-playbook site.yml --tags zabbix   (un seul role)
+
+- name: Preparation (connexion avec le compte vagrant pour creer l'utilisateur deploy)
+  hosts: all
+  become: true
+  vars:
+    ansible_user: vagrant
+  roles:
+    - { role: common, tags: common }
+
+- name: Pare-feu et Docker
+  hosts: all
+  become: true
+  roles:
+    - { role: firewall, tags: firewall }
+    - { role: docker, tags: docker }
+
+- name: Services du socle de maintenance
+  hosts: app
+  become: true
+  vars_files:
+    - "clients/{{ client | default('client1') }}.yml"
+  roles:
+    - { role: nginx, tags: nginx }
+    - { role: postgres, tags: postgres }
+    - { role: equipement_simule, tags: simule, when: socle_simulateur | default(true) }
+    - { role: zabbix, tags: zabbix }
+    - { role: guacamole, tags: guacamole }
+    - { role: logs, tags: logs }
+    - { role: wiki, tags: wiki }
+    - { role: backup, tags: backup }

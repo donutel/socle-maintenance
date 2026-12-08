@@ -1,0 +1,157 @@
+---
+# Tests automatiques du socle
+# Usage : ansible-playbook verify.yml
+
+- name: Verifier les services sur vm-app
+  hosts: app
+  become: true
+  vars_files:
+    - "clients/{{ client | default('client1') }}.yml"
+  vars:
+    verify_sites:
+      - { name: zabbix, path: / }
+      - { name: guacamole, path: / }
+      - { name: grafana, path: /api/health }
+      - { name: wiki, path: /doku.php }
+    verify_token: "verify-{{ ansible_facts['date_time']['epoch'] }}"
+  tasks:
+    - name: "1. Ports 80 et 443 ouverts"
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ item }}"
+        timeout: 10
+      loop: [80, 443]
+
+    - name: "2. HTTP redirige vers HTTPS"
+      ansible.builtin.uri:
+        url: http://127.0.0.1/
+        follow_redirects: none
+        status_code: 301
+
+    - name: "3. Chaque service repond en HTTPS via nginx"
+      ansible.builtin.uri:
+        url: "https://127.0.0.1{{ item.path }}"
+        headers: { Host: "{{ item.name }}.{{ socle_domain }}" }
+        validate_certs: false
+        status_code: 200
+      loop: "{{ verify_sites }}"
+      loop_control:
+        label: "https://{{ item.name }}.{{ socle_domain }}{{ item.path }}"
+
+    - name: "4. La base n'est jamais exposee (5432 ferme depuis vm-control)"
+      ansible.builtin.wait_for:
+        host: 192.168.56.11
+        port: 5432
+        state: stopped
+        timeout: 3
+      delegate_to: localhost
+      become: false
+
+    - name: "5. Connexion a l'API zabbix"
+      ansible.builtin.uri:
+        url: https://127.0.0.1/api_jsonrpc.php
+        method: POST
+        headers: { Host: "zabbix.{{ socle_domain }}" }
+        validate_certs: false
+        body_format: json
+        body: { jsonrpc: "2.0", method: user.login, params: { username: Admin, password: "{{ vault_zabbix_admin_password }}" }, id: 1 }
+      register: verify_zbx_login
+      failed_when: verify_zbx_login.json.result is not defined
+      no_log: true
+
+    - name: "5. Les equipements du client sont dans zabbix"
+      ansible.builtin.uri:
+        url: https://127.0.0.1/api_jsonrpc.php
+        method: POST
+        headers:
+          Host: "zabbix.{{ socle_domain }}"
+          Authorization: "Bearer {{ verify_zbx_login.json.result }}"
+        validate_certs: false
+        body_format: json
+        body: { jsonrpc: "2.0", method: host.get, params: { output: [host], filter: { host: "{{ equipements | map(attribute='nom') | list }}" } }, id: 1 }
+      register: verify_zbx_hosts
+      failed_when: verify_zbx_hosts.json.result | length != equipements | length
+
+    - name: "6. L'equipement simule est vu en ligne par zabbix (ping = 1)"
+      ansible.builtin.uri:
+        url: https://127.0.0.1/api_jsonrpc.php
+        method: POST
+        headers:
+          Host: "zabbix.{{ socle_domain }}"
+          Authorization: "Bearer {{ verify_zbx_login.json.result }}"
+        validate_certs: false
+        body_format: json
+        body:
+          jsonrpc: "2.0"
+          method: item.get
+          params: { output: [lastvalue], host: "{{ equipements[0].nom }}", filter: { key_: icmpping } }
+          id: 1
+      register: verify_ping
+      until: verify_ping.json.result | length > 0 and verify_ping.json.result[0].lastvalue == "1"
+      retries: 18
+      delay: 10
+
+    - name: "7. Connexions guacamole - jeton"
+      ansible.builtin.uri:
+        url: https://127.0.0.1/api/tokens
+        method: POST
+        headers: { Host: "guacamole.{{ socle_domain }}" }
+        validate_certs: false
+        body_format: form-urlencoded
+        body: { username: guacadmin, password: "{{ vault_guacadmin_password }}" }
+      register: verify_guaca_token
+      no_log: true
+
+    - name: "7. Une connexion guacamole par equipement"
+      ansible.builtin.uri:
+        url: "https://127.0.0.1/api/session/data/postgresql/connections?token={{ verify_guaca_token.json.authToken }}"
+        headers: { Host: "guacamole.{{ socle_domain }}" }
+        validate_certs: false
+      register: verify_guaca
+      failed_when: >-
+        (equipements | map(attribute='nom') | difference(verify_guaca.json | dict2items | map(attribute='value.name') | list)) | length > 0
+
+    - name: "8. Envoyer un faux log syslog de pare-feu"
+      ansible.builtin.command: >-
+        logger --rfc5424 -d -n 127.0.0.1 -P 514 -t stormshield
+        "{{ verify_token }} alarm id=1 msg=test-verify"
+      changed_when: false
+
+    - name: "8. Le log est arrive dans Loki (interroge via Grafana)"
+      ansible.builtin.uri:
+        url: >-
+          https://127.0.0.1/api/datasources/proxy/uid/loki/loki/api/v1/query_range?since=15m&query={{ ('{job="syslog"} |= "' ~ verify_token ~ '"') | urlencode }}
+        headers: { Host: "grafana.{{ socle_domain }}" }
+        url_username: admin
+        url_password: "{{ vault_grafana_admin_password }}"
+        force_basic_auth: true
+        validate_certs: false
+      register: verify_loki
+      until: verify_loki.json.data.result | length > 0
+      retries: 10
+      delay: 3
+
+    - name: "9. La fiche du client existe dans le wiki"
+      ansible.builtin.find:
+        paths: "{{ socle_dir }}/wiki/config"
+        patterns: "{{ client }}.txt"
+        recurse: true
+      register: verify_wiki
+      failed_when: verify_wiki.matched == 0
+
+- name: Verifier les sauvegardes sur vm-backup
+  hosts: backup
+  become: true
+  tasks:
+    - name: "10. Une sauvegarde de moins de 24 h est presente"
+      ansible.builtin.find:
+        paths: "{{ backup_dir }}/{{ client }}"
+        patterns: postgres.sql.gz
+        recurse: true
+        age: -1d
+      register: verify_backup
+      failed_when: verify_backup.matched == 0
+
+    - name: Resultat
+      ansible.builtin.debug:
+        msg: "TOUS LES TESTS SONT OK"

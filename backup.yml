@@ -1,0 +1,36 @@
+---
+# Lance une sauvegarde tout de suite et verifie qu'elle est arrivee sur vm-backup
+# Usage : ansible-playbook backup.yml
+
+- name: Sauvegarder le socle
+  hosts: app
+  become: true
+  vars_files:
+    - "clients/{{ client | default('client1') }}.yml"
+  tasks:
+    - name: Lancer le script de sauvegarde
+      ansible.builtin.command: /usr/local/sbin/socle-backup.sh
+      register: backup_run
+      changed_when: true
+
+    - name: Afficher le resultat
+      ansible.builtin.debug:
+        msg: "{{ backup_run.stdout_lines }}"
+
+- name: Verifier la sauvegarde sur vm-backup
+  hosts: backup
+  become: true
+  tasks:
+    - name: Chercher les sauvegardes de moins d'une heure
+      ansible.builtin.find:
+        paths: "{{ backup_dir }}/{{ client }}"
+        patterns: postgres.sql.gz
+        recurse: true
+        age: -1h
+      register: backup_files
+
+    - name: Controler qu'une sauvegarde recente est presente
+      ansible.builtin.assert:
+        that: backup_files.matched > 0
+        success_msg: "OK : {{ backup_files.matched }} sauvegarde(s) recente(s) sur vm-backup"
+        fail_msg: "Aucune sauvegarde recente sur vm-backup"

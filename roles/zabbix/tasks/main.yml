@@ -1,0 +1,27 @@
+---
+- name: Creer le dossier de zabbix
+  ansible.builtin.file:
+    path: "{{ zabbix_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Deposer la configuration de zabbix (.env)
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ zabbix_dir }}/.env"
+    mode: "0600"
+  no_log: true
+
+- name: Deposer le fichier docker compose de zabbix
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ zabbix_dir }}/compose.yml"
+    mode: "0640"
+
+- name: Demarrer zabbix-server et zabbix-web
+  ansible.builtin.command: docker compose -p zabbix -f {{ zabbix_dir }}/compose.yml up -d --remove-orphans
+  register: zabbix_up
+  changed_when: "'Started' in zabbix_up.stderr or 'Recreated' in zabbix_up.stderr"
+
+- name: Configurer zabbix par son API
+  ansible.builtin.include_tasks: api.yml

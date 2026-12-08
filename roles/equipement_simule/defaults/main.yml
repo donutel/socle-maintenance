@@ -1,0 +1,8 @@
+---
+# Conteneur qui joue le role d'un pare-feu client (SSH + repond au ping)
+# Uniquement pour le labo : socle_simulateur: false pour un vrai client
+equipement_simule_image: lscr.io/linuxserver/openssh-server:latest
+equipement_simule_dir: "{{ socle_dir }}/equipement-simule"
+equipement_simule_nom: "{{ equipements[0].nom }}"
+equipement_simule_ip: "{{ equipements[0].ip }}"
+equipement_simule_user: "{{ equipements[0].utilisateur }}"
